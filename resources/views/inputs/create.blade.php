@@ -3,18 +3,37 @@
 @section('title', 'Nuevo Insumo')
 
 @section('content')
-<div class="max-w-4xl mx-auto space-y-6">
+<div class="mx-auto max-w-4xl space-y-6 pb-24">
 
-    <div>
-        <h1 class="text-2xl font-semibold text-white">Nuevo Insumo</h1>
-        <p class="text-gray-400">Registrar un nuevo insumo</p>
+    <!-- HEADER -->
+    <div class="mt-10">
+        <a href="{{ route('inputs.index') }}"
+           class="mb-4 inline-flex items-center gap-2 text-sm text-[#A99A8D] transition hover:text-[#D99A55]">
+            <svg xmlns="http://www.w3.org/2000/svg"
+                 class="h-4 w-4"
+                 fill="none"
+                 viewBox="0 0 24 24"
+                 stroke="currentColor"
+                 stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+            </svg>
+            Volver a insumos
+        </a>
+
+        <h1 class="text-2xl font-semibold text-[#F3EAE0]">
+            Nuevo insumo
+        </h1>
+        <p class="mt-1 text-sm text-[#A99A8D]">
+            Registra una nueva materia prima o insumo para producción.
+        </p>
     </div>
 
+    <!-- FORMULARIO -->
     <form
         x-ref="form"
         method="POST"
         action="{{ route('inputs.store') }}"
-        class="bg-[#111827] border border-[#1F2933] rounded-2xl p-6 space-y-6 shadow-lg"
+        class="space-y-6 rounded-xl border border-[#393029] bg-[#2D2621] p-6 sm:p-8"
     >
         @include('inputs._form')
     </form>

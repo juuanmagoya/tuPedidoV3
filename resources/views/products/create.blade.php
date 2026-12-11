@@ -1,38 +1,31 @@
 @extends('layouts.app')
 
-@section('title', 'Nuevo Producto')
+@section('title', 'Nuevo producto')
 
 @section('content')
-<div class="max-w-4xl mx-auto space-y-6">
+<div class="max-w-4xl mx-auto px-4 space-y-6 mt-6">
 
-    <!-- Header -->
+    {{-- HEADER --}}
     <div>
-        <h1 class="text-2xl font-semibold text-white">Nuevo Producto</h1>
-        <p class="text-gray-400">
-            Crear un nuevo producto para el sistema
+        <p class="text-sm text-[#D99A55] font-medium mb-1">Inventario</p>
+        <h1 class="text-2xl font-semibold text-[#F3EAE0]">Nuevo producto</h1>
+        <p class="text-sm text-[#A99A8D] mt-1">
+            Registrá un nuevo producto en el catálogo
         </p>
     </div>
 
-    <!-- Contenedor Alpine para el modal -->
-    <div x-data>
+    {{-- FORMULARIO --}}
+    <form
+        x-ref="form"
+        method="POST"
+        action="{{ route('products.store') }}"
+        enctype="multipart/form-data"
+        class="bg-[#2D2621] border border-[#393029] rounded-2xl overflow-hidden"
+    >
+        @csrf
 
-        <!-- Formulario -->
-        <form
-            x-ref="form"
-            method="POST"
-            action="{{ route('products.store') }}"
-            enctype="multipart/form-data"
-            class="bg-[#111827] border border-[#1F2933] rounded-2xl p-6 space-y-6 shadow-lg"
-        >
-
-            @csrf
-
-            <!-- Incluimos el form parcial con todos los campos -->
-            @include('products._form')
-
-        </form>
-
-    </div>
+        @include('products._form')
+    </form>
 
 </div>
 @endsection

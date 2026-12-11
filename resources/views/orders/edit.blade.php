@@ -3,215 +3,298 @@
 @section('title', 'Editar pedido')
 
 @section('content')
-<div class="max-w-5xl space-y-6">
+<div class="max-w-6xl space-y-8">
 
     {{-- ERRORES --}}
     @if ($errors->any())
-        <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded">
-            <ul>
-                @foreach ($errors->all() as $error)
-                    <li>• {{ $error }}</li>
-                @endforeach
-            </ul>
+        <div class="rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4">
+            <div class="flex items-start gap-3">
+                <svg class="mt-0.5 h-5 w-5 shrink-0 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                <div>
+                    <p class="text-sm font-semibold text-red-300">No se pudieron guardar los cambios</p>
+                    <ul class="mt-2 space-y-1 text-sm text-red-200/90">
+                        @foreach ($errors->all() as $error)
+                            <li>{{ $error }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+            </div>
         </div>
     @endif
 
     {{-- HEADER --}}
     <div>
-        <h1 class="text-2xl font-semibold text-white">
-            Editar pedido #{{ $order->id }}
-        </h1>
-        <p class="text-sm text-gray-400">
-            Modificar información del pedido
-        </p>
+        <a
+            href="{{ route('orders.index') }}"
+            class="mb-4 inline-flex items-center gap-2 text-sm text-[#A99A8D] transition hover:text-[#E8B875]"
+        >
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+            </svg>
+            Volver a pedidos
+        </a>
+
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+                <p class="text-sm font-medium text-[#D99A55]">Gestión comercial</p>
+                <h1 class="mt-1 text-3xl font-bold text-[#F3EAE0]">
+                    Editar pedido <span class="text-[#D99A55]">#{{ $order->id }}</span>
+                </h1>
+                <p class="mt-2 text-sm text-[#A99A8D]">
+                    Modificá la información y los productos del pedido.
+                </p>
+            </div>
+        </div>
     </div>
 
-    {{-- ALPINE --}}
+    {{-- FORMULARIO --}}
     <div x-data="orderEdit()" x-init="init()">
 
         <form
             x-ref="form"
             method="POST"
             action="{{ route('orders.update', $order) }}"
-            class="bg-[#111827] border border-[#1F2933]
-                   rounded-2xl p-6 space-y-8 shadow-lg"
+            class="space-y-6"
         >
             @csrf
             @method('PUT')
 
-            {{-- STATUS --}}
             <input type="hidden" name="status" value="{{ $order->status }}">
 
-            {{-- ================= CLIENTE ================= --}}
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-
-                <div>
-                    <label class="block text-sm text-gray-300 mb-1">
-                        Cliente registrado
-                    </label>
-                    <select
-                        name="customer_id"
-                        x-model="selectedCustomerId"
-                        @change="onCustomerChange()"
-                        class="w-full bg-[#0B1220] border border-[#1F2933]
-                               rounded-lg px-3 py-2 text-white"
-                    >
-                        <option value="">Cliente ocasional</option>
-                        @foreach($customers as $customer)
-                            <option value="{{ $customer->id }}">
-                                {{ $customer->name }}
-                            </option>
-                        @endforeach
-                    </select>
+            {{-- CLIENTE --}}
+            <section class="overflow-hidden rounded-2xl border border-[#393029] bg-[#2D2621] shadow-lg">
+                <div class="flex items-center gap-3 border-b border-[#393029] px-6 py-5">
+                    <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-[#49352A] text-[#D99A55]">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2m16-10a4 4 0 100-8 4 4 0 000 8zM12 7a4 4 0 11-8 0 4 4 0 018 0zm8 7a4 4 0 014 4v3"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h2 class="font-semibold text-[#F3EAE0]">Datos del cliente</h2>
+                        <p class="text-sm text-[#A99A8D]">Información de la persona que realizó el pedido.</p>
+                    </div>
                 </div>
 
-                <div>
-                    <label class="block text-sm text-gray-300 mb-1">
-                        Nombre del cliente
-                    </label>
+                <div class="grid grid-cols-1 gap-5 p-6 md:grid-cols-2">
+                    <div>
+                        <label class="mb-2 block text-sm font-medium text-[#E8DCCF]">
+                            Cliente registrado
+                        </label>
 
-                    <input
-                        type="text"
-                        x-model="customerName"
-                        :disabled="selectedCustomerId"
-                        class="w-full bg-[#0B1220] border border-[#1F2933]
-                               rounded-lg px-4 py-2 text-white disabled:opacity-60"
-                    >
+                        <select
+                            name="customer_id"
+                            x-model="selectedCustomerId"
+                            @change="onCustomerChange()"
+                            class="w-full rounded-xl border border-[#493D33] bg-[#3A3029] px-4 py-3 text-sm text-[#F3EAE0] focus:border-[#D99A55] focus:ring-2 focus:ring-[#D99A55]/20 focus:outline-none transition"
+                        >
+                            <option value="">Cliente ocasional</option>
+                            @foreach($customers as $customer)
+                                <option value="{{ $customer->id }}">
+                                    {{ $customer->name }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
 
-                    <input type="hidden" name="customer_name" :value="customerName">
+                    <div>
+                        <label class="mb-2 block text-sm font-medium text-[#E8DCCF]">
+                            Nombre del cliente
+                        </label>
+
+                        <input
+                            type="text"
+                            x-model="customerName"
+                            :disabled="selectedCustomerId"
+                            class="w-full rounded-xl border border-[#493D33] bg-[#3A3029] px-4 py-3 text-sm text-[#F3EAE0] placeholder-[#8F8074] focus:border-[#D99A55] focus:ring-2 focus:ring-[#D99A55]/20 focus:outline-none transition disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+
+                        <input type="hidden" name="customer_name" :value="customerName">
+                    </div>
                 </div>
-            </div>
+            </section>
 
-            {{-- ================= PEDIDO ================= --}}
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-
-                <div>
-                    <label class="block text-sm text-gray-300 mb-1">
-                        Tipo de pedido
-                    </label>
-                    <select
-                        name="order_type"
-                        x-model="orderType"
-                        @change="onOrderTypeChange()"
-                        class="w-full bg-[#0B1220] border border-[#1F2933]
-                               rounded-lg px-3 py-2 text-white"
-                    >
-                        <option value="in_store">En local</option>
-                        <option value="delivery">Delivery</option>
-                    </select>
+            {{-- CONFIGURACIÓN DEL PEDIDO --}}
+            <section class="overflow-hidden rounded-2xl border border-[#393029] bg-[#2D2621] shadow-lg">
+                <div class="flex items-center gap-3 border-b border-[#393029] px-6 py-5">
+                    <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-[#49352A] text-[#D99A55]">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h2 class="font-semibold text-[#F3EAE0]">Configuración del pedido</h2>
+                        <p class="text-sm text-[#A99A8D]">Tipo de entrega y método de pago.</p>
+                    </div>
                 </div>
 
-                <div>
-                    <label class="block text-sm text-gray-300 mb-1">
-                        Método de pago
-                    </label>
-                    <select
-                        name="payment_method"
-                        class="w-full bg-[#0B1220] border border-[#1F2933]
-                               rounded-lg px-3 py-2 text-white"
-                    >
-                        <option value="cash" @selected($order->payment_method === 'cash')>Efectivo</option>
-                        <option value="card" @selected($order->payment_method === 'card')>Tarjeta</option>
-                        <option value="qr" @selected($order->payment_method === 'qr')>QR</option>
-                        <option value="other" @selected($order->payment_method === 'other')>Otro</option>
-                    </select>
+                <div class="grid grid-cols-1 gap-5 p-6 md:grid-cols-2">
+                    <div>
+                        <label class="mb-2 block text-sm font-medium text-[#E8DCCF]">
+                            Tipo de pedido
+                        </label>
+
+                        <select
+                            name="order_type"
+                            x-model="orderType"
+                            @change="onOrderTypeChange()"
+                            class="w-full rounded-xl border border-[#493D33] bg-[#3A3029] px-4 py-3 text-sm text-[#F3EAE0] focus:border-[#D99A55] focus:ring-2 focus:ring-[#D99A55]/20 focus:outline-none transition"
+                        >
+                            <option value="in_store">En local</option>
+                            <option value="delivery">Delivery</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="mb-2 block text-sm font-medium text-[#E8DCCF]">
+                            Método de pago
+                        </label>
+
+                        <select
+                            name="payment_method"
+                            class="w-full rounded-xl border border-[#493D33] bg-[#3A3029] px-4 py-3 text-sm text-[#F3EAE0] focus:border-[#D99A55] focus:ring-2 focus:ring-[#D99A55]/20 focus:outline-none transition"
+                        >
+                            <option value="cash" @selected($order->payment_method === 'cash')>Efectivo</option>
+                            <option value="card" @selected($order->payment_method === 'card')>Tarjeta</option>
+                            <option value="qr" @selected($order->payment_method === 'qr')>QR</option>
+                            <option value="other" @selected($order->payment_method === 'other')>Otro</option>
+                        </select>
+                    </div>
+
+                    <div x-show="orderType === 'delivery'" x-transition class="md:col-span-2">
+                        <label class="mb-2 block text-sm font-medium text-[#E8DCCF]">
+                            Dirección de entrega
+                        </label>
+
+                        <input
+                            type="text"
+                            name="address"
+                            x-model="address"
+                            class="w-full rounded-xl border border-[#493D33] bg-[#3A3029] px-4 py-3 text-sm text-[#F3EAE0] placeholder-[#8F8074] focus:border-[#D99A55] focus:ring-2 focus:ring-[#D99A55]/20 focus:outline-none transition"
+                        >
+                    </div>
                 </div>
-            </div>
+            </section>
 
-            {{-- Dirección --}}
-            <div x-show="orderType === 'delivery'" x-transition>
-                <label class="block text-sm text-gray-300 mb-1">
-                    Dirección
-                </label>
-                <input
-                    type="text"
-                    name="address"
-                    x-model="address"
-                    class="w-full bg-[#0B1220] border border-[#1F2933]
-                           rounded-lg px-4 py-2 text-white"
-                >
-            </div>
-
-            {{-- ================= PRODUCTOS ================= --}}
-            <div class="space-y-4">
-                <h2 class="text-white font-semibold">Productos</h2>
-
-                <template x-for="(row, index) in items" :key="index">
-                    <div class="grid grid-cols-12 gap-3 items-center">
-
-                        <div class="col-span-6">
-                            <select
-                                :name="`products[${index}][product_id]`"
-                                x-model="row.product_id"
-                                @change="setPrice(row, $event)"
-                                required
-                                class="w-full bg-[#0B1220] border border-[#1F2933]
-                                       rounded-lg px-3 py-2 text-white"
-                            >
-                                <option value="">Seleccionar producto</option>
-                                @foreach($products as $product)
-                                    <option
-                                        value="{{ $product->id }}"
-                                        data-price="{{ $product->price }}"
-                                    >
-                                        {{ $product->name }}
-                                    </option>
-                                @endforeach
-                            </select>
+            {{-- PRODUCTOS --}}
+            <section class="overflow-hidden rounded-2xl border border-[#393029] bg-[#2D2621] shadow-lg">
+                <div class="flex flex-col gap-3 border-b border-[#393029] px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
+                    <div class="flex items-center gap-3">
+                        <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-[#49352A] text-[#D99A55]">
+                            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l2.4 12.4a2 2 0 002 1.6h8.8a2 2 0 002-1.6L22 8H6"/>
+                                <circle cx="10" cy="21" r="1"/>
+                                <circle cx="18" cy="21" r="1"/>
+                            </svg>
                         </div>
-
-                        <div class="col-span-3">
-                            <input
-                                type="number"
-                                min="1"
-                                x-model.number="row.quantity"
-                                :name="`products[${index}][quantity]`"
-                                required
-                                class="w-full bg-[#0B1220] border border-[#1F2933]
-                                       rounded-lg px-3 py-2 text-white"
-                            >
-                        </div>
-
-                        <div class="col-span-2">
-                            <input
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                x-model.number="row.unit_price"
-                                :name="`products[${index}][unit_price]`"
-                                required
-                                class="w-full bg-[#0B1220] border border-[#1F2933]
-                                       rounded-lg px-3 py-2 text-white"
-                            >
-                        </div>
-
-                        <div class="col-span-1 text-center">
-                            <button
-                                type="button"
-                                @click="items.length > 1 && items.splice(index, 1)"
-                                class="text-red-400 hover:text-red-300"
-                            >
-                                ✕
-                            </button>
+                        <div>
+                            <h2 class="font-semibold text-[#F3EAE0]">Productos</h2>
+                            <p class="text-sm text-[#A99A8D]">Administrá los productos incluidos en el pedido.</p>
                         </div>
                     </div>
-                </template>
 
-                <button
-                    type="button"
-                    @click="addItem()"
-                    class="text-sm text-[#F59E0B] hover:underline"
-                >
-                    + Agregar producto
-                </button>
-            </div>
+                    <button
+                        type="button"
+                        @click="addItem()"
+                        class="inline-flex items-center justify-center gap-2 rounded-xl bg-[#49352A] px-4 py-2.5 text-sm font-semibold text-[#E8B875] transition hover:bg-[#59402F]"
+                    >
+                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                        </svg>
+                        Agregar producto
+                    </button>
+                </div>
 
-            {{-- ================= ACCIONES ================= --}}
-            <div class="flex justify-end gap-3 pt-4">
+                <div class="space-y-4 p-6">
+                    <div class="hidden grid-cols-12 gap-3 px-3 text-xs font-semibold uppercase tracking-wide text-[#8F8074] md:grid">
+                        <div class="col-span-6">Producto</div>
+                        <div class="col-span-3">Cantidad</div>
+                        <div class="col-span-2">Precio unitario</div>
+                        <div class="col-span-1"></div>
+                    </div>
+
+                    <template x-for="(row, index) in items" :key="index">
+                        <div class="grid grid-cols-1 items-end gap-3 rounded-xl border border-[#493D33] bg-[#332B25] p-4 md:grid-cols-12 md:border-0 md:bg-transparent md:p-0">
+
+                            <div class="md:col-span-6">
+                                <label class="mb-2 block text-xs font-medium text-[#A99A8D] md:hidden">
+                                    Producto
+                                </label>
+
+                                <select
+                                    :name="`products[${index}][product_id]`"
+                                    x-model="row.product_id"
+                                    @change="setPrice(row, $event)"
+                                    required
+                                    class="w-full rounded-xl border border-[#493D33] bg-[#3A3029] px-3 py-3 text-sm text-[#F3EAE0] focus:border-[#D99A55] focus:ring-2 focus:ring-[#D99A55]/20 focus:outline-none transition"
+                                >
+                                    <option value="">Seleccionar producto</option>
+                                    @foreach($products as $product)
+                                        <option
+                                            value="{{ $product->id }}"
+                                            data-price="{{ $product->price }}"
+                                        >
+                                            {{ $product->name }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div class="md:col-span-3">
+                                <label class="mb-2 block text-xs font-medium text-[#A99A8D] md:hidden">
+                                    Cantidad
+                                </label>
+
+                                <input
+                                    type="number"
+                                    min="1"
+                                    x-model.number="row.quantity"
+                                    :name="`products[${index}][quantity]`"
+                                    required
+                                    class="w-full rounded-xl border border-[#493D33] bg-[#3A3029] px-3 py-3 text-sm text-[#F3EAE0] focus:border-[#D99A55] focus:ring-2 focus:ring-[#D99A55]/20 focus:outline-none transition"
+                                >
+                            </div>
+
+                            <div class="md:col-span-2">
+                                <label class="mb-2 block text-xs font-medium text-[#A99A8D] md:hidden">
+                                    Precio unitario
+                                </label>
+
+                                <input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    x-model.number="row.unit_price"
+                                    :name="`products[${index}][unit_price]`"
+                                    required
+                                    class="w-full rounded-xl border border-[#493D33] bg-[#3A3029] px-3 py-3 text-sm text-[#F3EAE0] focus:border-[#D99A55] focus:ring-2 focus:ring-[#D99A55]/20 focus:outline-none transition"
+                                >
+                            </div>
+
+                            <div class="flex justify-end md:col-span-1 md:justify-center">
+                                <button
+                                    type="button"
+                                    @click="items.length > 1 && items.splice(index, 1)"
+                                    class="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-red-400 transition hover:bg-red-500/10 hover:text-red-300"
+                                    title="Quitar producto"
+                                >
+                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3M4 7h16"/>
+                                    </svg>
+                                    <span class="md:hidden">Quitar producto</span>
+                                </button>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </section>
+
+            {{-- ACCIONES --}}
+            <div class="flex flex-col-reverse gap-3 border-t border-[#393029] pt-5 sm:flex-row sm:justify-end">
                 <a
                     href="{{ route('orders.index') }}"
-                    class="px-4 py-2 border border-[#1F2933]
-                           rounded-lg text-gray-300 hover:bg-[#0B1220]"
+                    class="inline-flex items-center justify-center rounded-xl border border-[#493D33] px-5 py-3 text-sm font-semibold text-[#C4B5A6] transition hover:bg-[#2D2621] hover:text-[#F3EAE0]"
                 >
                     Cancelar
                 </a>
@@ -219,44 +302,51 @@
                 <button
                     type="button"
                     @click="showConfirmModal = true"
-                    class="bg-[#F59E0B] hover:bg-[#FBBF24]
-                           text-black px-6 py-2 rounded-lg font-semibold"
+                    class="inline-flex items-center justify-center gap-2 rounded-xl bg-[#B96745] px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-black/10 transition hover:bg-[#C97853]"
                 >
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                    </svg>
                     Guardar cambios
                 </button>
             </div>
-
         </form>
 
-        {{-- ================= MODAL ================= --}}
+        {{-- MODAL --}}
         <div
             x-show="showConfirmModal"
-            x-transition
-            class="fixed inset-0 z-50 flex items-center justify-center"
+            x-transition.opacity
+            x-cloak
+            class="fixed inset-0 z-50 flex items-center justify-center p-4"
         >
             <div
-                class="absolute inset-0 bg-black/60"
+                class="absolute inset-0 bg-black/70"
                 @click="showConfirmModal = false"
             ></div>
 
             <div
-                class="relative bg-[#0B1220] border border-[#1F2933]
-                       rounded-xl p-6 w-full max-w-md shadow-xl"
+                class="relative w-full max-w-md rounded-2xl border border-[#493D33] bg-[#2D2621] p-6 shadow-2xl"
+                @click.outside="showConfirmModal = false"
             >
-                <h2 class="text-lg font-semibold text-white mb-2">
+                <div class="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-[#49352A] text-[#D99A55]">
+                    <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5-2v6a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                </div>
+
+                <h2 class="text-lg font-semibold text-[#F3EAE0]">
                     Confirmar actualización
                 </h2>
 
-                <p class="text-sm text-gray-400 mb-6">
+                <p class="mt-2 text-sm leading-relaxed text-[#A99A8D]">
                     ¿Estás seguro de que querés guardar los cambios del pedido?
                 </p>
 
-                <div class="flex justify-end gap-3">
+                <div class="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
                     <button
                         type="button"
                         @click="showConfirmModal = false"
-                        class="px-4 py-2 border border-[#1F2933]
-                               rounded-lg text-gray-300 hover:bg-[#111827]"
+                        class="rounded-xl border border-[#493D33] px-4 py-2.5 text-sm font-semibold text-[#C4B5A6] transition hover:bg-[#3A3029]"
                     >
                         Cancelar
                     </button>
@@ -264,19 +354,17 @@
                     <button
                         type="button"
                         @click="$refs.form.submit()"
-                        class="bg-[#F59E0B] hover:bg-[#FBBF24]
-                               text-black px-4 py-2 rounded-lg font-semibold"
+                        class="rounded-xl bg-[#B96745] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#C97853]"
                     >
                         Sí, actualizar
                     </button>
                 </div>
             </div>
         </div>
-
     </div>
 </div>
 
-{{-- ================= ALPINE SCRIPT ================= --}}
+{{-- ALPINE SCRIPT --}}
 <script>
 function orderEdit() {
     return {
