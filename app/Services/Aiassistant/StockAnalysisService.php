@@ -35,37 +35,70 @@ class StockAnalysisService implements AnalysisServiceInterface
      */
     public function getSummary(): array
     {
+        $totalInputs = Input::count();
+
+        $activeInputs = Input::where('is_active', true)->count();
+
+        $inactiveInputs = Input::where('is_active', false)->count();
+
+        $criticalInputs = $this->getCriticalStock();
+
         return [
-            'total_inputs' => Input::where('is_active', true)->count(),
-            'critical_inputs' => $this->getCriticalStock()->count(),
+            'total_inputs' => $totalInputs,
+            'active_inputs' => $activeInputs,
+            'inactive_inputs' => $inactiveInputs,
+
+            'critical_inputs' => $criticalInputs->count(),
+
+            'critical_active_inputs' => $criticalInputs
+                ->where('is_active', true)
+                ->count(),
+
+            'critical_inactive_inputs' => $criticalInputs
+                ->where('is_active', false)
+                ->count(),
+
             'without_stock' => $this->getInputsWithoutStock()->count(),
+
             'inventory_health' => $this->getStockHealthPercentage(),
         ];
     }
 
     /**
-     * Estadísticas del inventario.
+     * Estadísticas generales del inventario.
      */
     public function getStatistics(): array
     {
-        $inputs = Input::where('is_active', true)->get();
+        $inputs = Input::query()->get([
+            'stock',
+            'cost_price',
+        ]);
 
         return [
             'inventory_value' => $this->calculateInventoryValue(),
+
             'estimated_restock_cost' => $this->estimateRestockCost(),
 
-            'average_stock' => round($inputs->avg('stock'), 2),
+            'average_stock' => $inputs->isNotEmpty()
+                ? round((float) $inputs->avg('stock'), 2)
+                : 0,
 
-            'average_cost' => round($inputs->avg('cost_price'), 2),
+            'average_cost' => $inputs->whereNotNull('cost_price')->isNotEmpty()
+                ? round((float) $inputs->whereNotNull('cost_price')->avg('cost_price'), 2)
+                : null,
 
-            'highest_stock' => $inputs->max('stock'),
+            'highest_stock' => $inputs->isNotEmpty()
+                ? $inputs->max('stock')
+                : null,
 
-            'lowest_stock' => $inputs->min('stock'),
+            'lowest_stock' => $inputs->isNotEmpty()
+                ? $inputs->min('stock')
+                : null,
         ];
     }
 
     /**
-     * Alertas importantes.
+     * Alertas importantes del inventario.
      */
     public function getAlerts(): array
     {
@@ -92,14 +125,18 @@ class StockAnalysisService implements AnalysisServiceInterface
 
     /*
     |--------------------------------------------------------------------------
-    | Métodos privados (Motor del servicio)
+    | Métodos privados
     |--------------------------------------------------------------------------
     */
 
+    /**
+     * Obtiene todos los insumos cuyo stock está en el mínimo
+     * o por debajo de él, independientemente de su estado.
+     */
     private function getCriticalStock(): Collection
     {
         return Input::query()
-            ->where('is_active', true)
+            ->whereNotNull('min_stock')
             ->whereColumn('stock', '<=', 'min_stock')
             ->orderBy('stock')
             ->get([
@@ -110,113 +147,159 @@ class StockAnalysisService implements AnalysisServiceInterface
                 'min_stock',
                 'cost_price',
                 'supplier_id',
+                'is_active',
             ]);
     }
 
+    /**
+     * Obtiene todos los insumos sin stock.
+     */
     private function getInputsWithoutStock(): Collection
     {
         return Input::query()
-            ->where('is_active', true)
             ->where('stock', '<=', 0)
             ->orderBy('name')
-            ->get();
+            ->get([
+                'id',
+                'name',
+                'unit',
+                'stock',
+                'min_stock',
+                'is_active',
+            ]);
     }
 
+    /**
+     * Obtiene insumos cuyo stock está hasta un 10%
+     * por encima del mínimo configurado.
+     */
     private function getInputsNearMinimum(float $margin = 0.10): Collection
     {
         return Input::query()
-            ->where('is_active', true)
-            ->get()
-            ->filter(function ($input) use ($margin) {
-
-                if ($input->stock <= $input->min_stock) {
-                    return false;
-                }
-
-                $limit = $input->min_stock + ($input->min_stock * $margin);
-
-                return $input->stock <= $limit;
-            })
-            ->values();
+            ->whereNotNull('min_stock')
+            ->where('min_stock', '>', 0)
+            ->whereColumn('stock', '>', 'min_stock')
+            ->whereRaw('stock <= min_stock * ?', [1 + $margin])
+            ->orderBy('stock')
+            ->get([
+                'id',
+                'name',
+                'unit',
+                'stock',
+                'min_stock',
+                'is_active',
+            ]);
     }
 
+    /**
+     * Calcula el valor total del inventario.
+     *
+     * Incluye insumos activos e inactivos.
+     */
     private function calculateInventoryValue(): float
     {
-        return (float) Input::where('is_active', true)
-            ->get()
-            ->sum(function ($input) {
-
-                return $input->stock * ($input->cost_price ?? 0);
-
-            });
+        return (float) Input::query()
+            ->selectRaw(
+                'COALESCE(SUM(stock * COALESCE(cost_price, 0)), 0) as total'
+            )
+            ->value('total');
     }
 
+    /**
+     * Genera sugerencias de reposición para insumos críticos.
+     *
+     * Los insumos inactivos se muestran, pero deben revisarse
+     * antes de recomendar su compra.
+     */
     private function getRestockSuggestions(): Collection
     {
         return $this->getCriticalStock()
             ->map(function ($input) {
 
-                $targetStock = $input->min_stock * 2;
+                $targetStock = (float) $input->min_stock * 2;
 
                 $quantityToBuy = max(
                     0,
-                    $targetStock - $input->stock
+                    $targetStock - (float) $input->stock
                 );
 
                 return [
-
                     'id' => $input->id,
-
                     'name' => $input->name,
-
                     'unit' => $input->unit,
 
-                    'current_stock' => $input->stock,
+                    'is_active' => (bool) $input->is_active,
 
-                    'minimum_stock' => $input->min_stock,
-
+                    'current_stock' => (float) $input->stock,
+                    'minimum_stock' => (float) $input->min_stock,
                     'target_stock' => $targetStock,
 
                     'quantity_to_buy' => $quantityToBuy,
 
                     'estimated_cost' => round(
-                        $quantityToBuy * ($input->cost_price ?? 0),
+                        $quantityToBuy * (float) ($input->cost_price ?? 0),
                         2
                     ),
+
+                    'recommended_action' => $input->is_active
+                        ? 'replenish'
+                        : 'review_status_before_replenishing',
                 ];
-            });
+            })
+            ->values();
     }
 
+    /**
+     * Calcula el costo estimado de reposición.
+     *
+     * Solamente considera insumos activos.
+     */
     private function estimateRestockCost(): float
     {
         return (float) $this->getRestockSuggestions()
+            ->where('is_active', true)
             ->sum('estimated_cost');
     }
 
+    /**
+     * Obtiene los insumos más críticos.
+     */
     private function getTopCriticalInputs(int $limit = 5): Collection
     {
         return $this->getCriticalStock()
             ->sortBy(function ($input) {
 
-                if ($input->min_stock == 0) {
-                    return 1;
+                $minimum = (float) $input->min_stock;
+
+                if ($minimum <= 0) {
+                    return -1;
                 }
 
-                return $input->stock / $input->min_stock;
+                return (float) $input->stock / $minimum;
             })
             ->take($limit)
             ->values();
     }
 
-    private function getStockHealthPercentage(): float
+    /**
+     * Calcula el porcentaje de salud del inventario activo.
+     */
+    private function getStockHealthPercentage(): ?float
     {
-        $total = Input::where('is_active', true)->count();
+        $total = Input::query()
+            ->where('is_active', true)
+            ->whereNotNull('min_stock')
+            ->count();
 
         if ($total === 0) {
-            return 100;
+            return null;
         }
 
-        $critical = $this->getCriticalStock()->count();
+        $critical = Input::query()
+            ->where('is_active', true)
+            ->whereNotNull('min_stock')
+            ->whereColumn('stock', '<=', 'min_stock')
+            ->count();
 
         return round((($total - $critical) / $total) * 100, 2);
     }

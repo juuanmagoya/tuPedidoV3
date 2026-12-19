@@ -202,7 +202,6 @@ class ProductionService
     {
         $allowedTransitions = [
             'draft' => ['confirmed', 'cancelled'],
-            'confirmed' => ['cancelled'],
             'cancelled' => [],
         ];
 

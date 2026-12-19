@@ -12,17 +12,11 @@ use Illuminate\Support\Facades\DB;
 
 class ProductionSuggestionService implements AnalysisServiceInterface
 {
-    /**
-     * Nombre del módulo.
-     */
     public function getModuleName(): string
     {
         return 'production';
     }
 
-    /**
-     * Análisis completo del módulo.
-     */
     public function analyze(): array
     {
         return [
@@ -34,9 +28,6 @@ class ProductionSuggestionService implements AnalysisServiceInterface
         ];
     }
 
-    /**
-     * Resumen general de producción.
-     */
     public function getSummary(): array
     {
         return [
@@ -49,9 +40,6 @@ class ProductionSuggestionService implements AnalysisServiceInterface
         ];
     }
 
-    /**
-     * Estadísticas de producción.
-     */
     public function getStatistics(): array
     {
         return [
@@ -61,13 +49,13 @@ class ProductionSuggestionService implements AnalysisServiceInterface
             'most_used_input' => $this->getMostUsedInput(),
             'total_production_cost' => $this->getTotalProductionCost(),
             'status_distribution' => $this->getStatusDistribution(),
-            'efficiency_ratio' => $this->getEfficiencyRatio(),
+
+            // No se puede calcular una eficiencia real sin una
+            // producción esperada o una receta estándar de referencia.
+            'efficiency_ratio' => null,
         ];
     }
 
-    /**
-     * Alertas de producción.
-     */
     public function getAlerts(): array
     {
         return [
@@ -78,136 +66,177 @@ class ProductionSuggestionService implements AnalysisServiceInterface
         ];
     }
 
-    /**
-     * Recomendaciones.
-     */
     public function getRecommendations(): array
     {
         return [
             'optimization_suggestions' => $this->getOptimizationSuggestions(),
             'cost_reduction_opportunities' => $this->getCostReductionOpportunities(),
-            'products_to_increase' => $this->getProductsToIncrease(),
-            'products_to_decrease' => $this->getProductsToDecrease(),
-            'input_waste_alerts' => $this->getInputWasteAlerts(),
+
+            // No hay datos de ventas o demanda para justificar
+            // recomendaciones de aumentar o reducir producción.
+            'products_to_increase' => [],
+            'products_to_decrease' => [],
+
+            // No hay registros de desperdicio para identificar mermas.
+            'input_waste_alerts' => [],
         ];
     }
 
     /*
     |--------------------------------------------------------------------------
-    | Métodos privados - Resúmenes
+    | Resúmenes de producción
     |--------------------------------------------------------------------------
     */
 
     private function getTodayProductionSummary(): array
     {
-        $productions = Production::whereDate('production_date', today())
-            ->where('status', 'confirmed');
-
-        return [
-            'total_productions' => $productions->count(),
-            'total_cost' => (float) $productions->sum('total_cost'),
-            'avg_cost' => round((float) $productions->avg('total_cost'), 2),
-            'total_products' => $this->getProductsCountForProductions($productions->pluck('id')),
-            'total_inputs' => $this->getInputsCountForProductions($productions->pluck('id')),
-        ];
+        return $this->getProductionSummary(
+            today()->startOfDay(),
+            today()->endOfDay()
+        );
     }
 
     private function getWeeklyProductionSummary(): array
     {
-        $productions = Production::whereBetween('production_date', [
-            Carbon::now()->startOfWeek(),
-            Carbon::now()->endOfWeek(),
-        ])->where('status', 'confirmed');
+        $start = Carbon::now()->startOfWeek();
+        $end = Carbon::now()->endOfWeek();
 
-        return [
-            'total_productions' => $productions->count(),
-            'total_cost' => (float) $productions->sum('total_cost'),
-            'avg_cost' => round((float) $productions->avg('total_cost'), 2),
-            'total_products' => $this->getProductsCountForProductions($productions->pluck('id')),
-            'total_inputs' => $this->getInputsCountForProductions($productions->pluck('id')),
-        ];
+        return $this->getProductionSummary($start, $end);
     }
 
     private function getMonthlyProductionSummary(): array
     {
-        $productions = Production::whereMonth('production_date', now()->month)
-            ->whereYear('production_date', now()->year)
-            ->where('status', 'confirmed');
+        $start = Carbon::now()->startOfMonth();
+        $end = Carbon::now()->endOfMonth();
+
+        return $this->getProductionSummary($start, $end);
+    }
+
+    private function getProductionSummary(
+        Carbon $start,
+        Carbon $end
+    ): array {
+        $productionIds = Production::query()
+            ->where('status', 'confirmed')
+            ->whereBetween('production_date', [$start, $end])
+            ->pluck('id');
+
+        if ($productionIds->isEmpty()) {
+            return [
+                'total_productions' => 0,
+                'total_cost' => 0,
+                'avg_cost' => 0,
+                'total_products' => 0,
+                'total_inputs' => 0,
+            ];
+        }
 
         return [
-            'total_productions' => $productions->count(),
-            'total_cost' => (float) $productions->sum('total_cost'),
-            'avg_cost' => round((float) $productions->avg('total_cost'), 2),
-            'total_products' => $this->getProductsCountForProductions($productions->pluck('id')),
-            'total_inputs' => $this->getInputsCountForProductions($productions->pluck('id')),
+            'total_productions' => $productionIds->count(),
+
+            'total_cost' => (float) Production::query()
+                ->whereIn('id', $productionIds)
+                ->sum('total_cost'),
+
+            'avg_cost' => round(
+                (float) Production::query()
+                    ->whereIn('id', $productionIds)
+                    ->avg('total_cost'),
+                2
+            ),
+
+            'total_products' => $this->getProductsCountForProductions(
+                $productionIds
+            ),
+
+            'total_inputs' => $this->getInputsCountForProductions(
+                $productionIds
+            ),
         ];
     }
 
     private function getTotalProductions(): int
     {
-        return Production::where('status', 'confirmed')->count();
+        return Production::query()
+            ->where('status', 'confirmed')
+            ->count();
     }
 
-    private function getTotalProductsProduced(): int
+    private function getTotalProductsProduced(): float
     {
-        return ProductionProduct::query()
+        return (float) ProductionProduct::query()
             ->whereHas('production', function ($query) {
                 $query->where('status', 'confirmed');
             })
             ->sum('quantity_produced');
     }
 
-    private function getTotalInputsConsumed(): int
+    private function getTotalInputsConsumed(): float
     {
-        return ProductionInput::query()
+        return (float) ProductionInput::query()
             ->whereHas('production', function ($query) {
                 $query->where('status', 'confirmed');
             })
             ->sum('quantity_used');
     }
 
-    private function getProductsCountForProductions(Collection $productionIds): int
-    {
+    private function getProductsCountForProductions(
+        Collection $productionIds
+    ): float {
         if ($productionIds->isEmpty()) {
             return 0;
         }
 
-        return ProductionProduct::whereIn('production_id', $productionIds)
+        return (float) ProductionProduct::query()
+            ->whereIn('production_id', $productionIds)
             ->sum('quantity_produced');
     }
 
-    private function getInputsCountForProductions(Collection $productionIds): int
-    {
+    private function getInputsCountForProductions(
+        Collection $productionIds
+    ): float {
         if ($productionIds->isEmpty()) {
             return 0;
         }
 
-        return ProductionInput::whereIn('production_id', $productionIds)
+        return (float) ProductionInput::query()
+            ->whereIn('production_id', $productionIds)
             ->sum('quantity_used');
     }
 
     /*
     |--------------------------------------------------------------------------
-    | Métodos privados - Estadísticas
+    | Estadísticas
     |--------------------------------------------------------------------------
     */
 
     private function getAverageDailyProduction(): float
     {
-        $daysInMonth = Carbon::now()->daysInMonth;
-        $monthlyTotal = $this->getTotalProductsProduced();
+        $now = Carbon::now();
 
-        if ($daysInMonth == 0) {
+        $monthlyTotal = ProductionProduct::query()
+            ->whereHas('production', function ($query) use ($now) {
+                $query->where('status', 'confirmed')
+                    ->whereMonth('production_date', $now->month)
+                    ->whereYear('production_date', $now->year);
+            })
+            ->sum('quantity_produced');
+
+        $elapsedDays = $now->day;
+
+        if ($elapsedDays <= 0) {
             return 0;
         }
 
-        return round($monthlyTotal / $daysInMonth, 2);
+        return round((float) $monthlyTotal / $elapsedDays, 2);
     }
 
     private function getAverageCostPerProduction(): float
     {
         return round(
-            (float) Production::where('status', 'confirmed')->avg('total_cost'),
+            (float) Production::query()
+                ->where('status', 'confirmed')
+                ->avg('total_cost'),
             2
         );
     }
@@ -215,7 +244,10 @@ class ProductionSuggestionService implements AnalysisServiceInterface
     private function getMostProducedProduct(): ?array
     {
         $product = ProductionProduct::query()
-            ->select('product_id', DB::raw('SUM(quantity_produced) as total_quantity'))
+            ->select(
+                'product_id',
+                DB::raw('SUM(quantity_produced) as total_quantity')
+            )
             ->with('product')
             ->whereHas('production', function ($query) {
                 $query->where('status', 'confirmed');
@@ -231,16 +263,18 @@ class ProductionSuggestionService implements AnalysisServiceInterface
         return [
             'id' => $product->product_id,
             'name' => $product->product->name ?? 'Desconocido',
-            'total_quantity' => (int) $product->total_quantity,
-            'percentage' => $this->calculateProductPercentage($product->total_quantity),
+            'total_quantity' => (float) $product->total_quantity,
+            'percentage' => $this->calculateProductPercentage(
+                (float) $product->total_quantity
+            ),
         ];
     }
 
     private function calculateProductPercentage(float $quantity): float
     {
         $total = $this->getTotalProductsProduced();
-        
-        if ($total == 0) {
+
+        if ($total <= 0) {
             return 0;
         }
 
@@ -250,7 +284,10 @@ class ProductionSuggestionService implements AnalysisServiceInterface
     private function getMostUsedInput(): ?array
     {
         $input = ProductionInput::query()
-            ->select('inputs_id', DB::raw('SUM(quantity_used) as total_quantity'))
+            ->select(
+                'inputs_id',
+                DB::raw('SUM(quantity_used) as total_quantity')
+            )
             ->with('input')
             ->whereHas('production', function ($query) {
                 $query->where('status', 'confirmed');
@@ -267,18 +304,21 @@ class ProductionSuggestionService implements AnalysisServiceInterface
             'id' => $input->inputs_id,
             'name' => $input->input->name ?? 'Desconocido',
             'total_quantity' => (float) $input->total_quantity,
-            'unit' => $input->input->unit ?? 'unidad',
+            'unit' => $input->unit ?? 'unidad',
         ];
     }
 
     private function getTotalProductionCost(): float
     {
-        return (float) Production::where('status', 'confirmed')->sum('total_cost');
+        return (float) Production::query()
+            ->where('status', 'confirmed')
+            ->sum('total_cost');
     }
 
     private function getStatusDistribution(): array
     {
-        $statuses = Production::select('status', DB::raw('count(*) as total'))
+        $statuses = Production::query()
+            ->select('status', DB::raw('COUNT(*) as total'))
             ->groupBy('status')
             ->pluck('total', 'status');
 
@@ -289,40 +329,35 @@ class ProductionSuggestionService implements AnalysisServiceInterface
         ];
     }
 
-    private function getEfficiencyRatio(): float
-    {
-        // Relación entre productos producidos y insumos consumidos
-        $totalProducts = $this->getTotalProductsProduced();
-        $totalInputs = $this->getTotalInputsConsumed();
-
-        if ($totalInputs == 0) {
-            return 0;
-        }
-
-        return round($totalProducts / $totalInputs, 2);
-    }
-
     /*
     |--------------------------------------------------------------------------
-    | Métodos privados - Alertas
+    | Alertas
     |--------------------------------------------------------------------------
     */
 
     private function getProductionsPending(): Collection
     {
-        return Production::where('status', 'draft')
+        return Production::query()
+            ->where('status', 'draft')
             ->whereDate('production_date', '<=', today())
             ->orderBy('production_date')
             ->get();
     }
 
-    private function getHighCostProductions(float $threshold = null): Collection
+    private function getHighCostProductions(?float $threshold = null): Collection
     {
         if ($threshold === null) {
-            $threshold = $this->getAverageCostPerProduction() * 1.5;
+            $averageCost = $this->getAverageCostPerProduction();
+
+            if ($averageCost <= 0) {
+                return collect();
+            }
+
+            $threshold = $averageCost * 1.5;
         }
 
-        return Production::where('status', 'confirmed')
+        return Production::query()
+            ->where('status', 'confirmed')
             ->where('total_cost', '>', $threshold)
             ->orderByDesc('total_cost')
             ->limit(5)
@@ -331,87 +366,68 @@ class ProductionSuggestionService implements AnalysisServiceInterface
 
     private function getRecentCancellations(int $days = 7): Collection
     {
-        return Production::where('status', 'cancelled')
-            ->where('production_date', '>=', Carbon::now()->subDays($days))
-            ->orderByDesc('production_date')
+        /*
+         * El modelo no tiene cancelled_at.
+         * Se utiliza updated_at como aproximación de la última modificación,
+         * no como fecha de cancelación confirmada.
+         */
+        return Production::query()
+            ->where('status', 'cancelled')
+            ->where('updated_at', '>=', Carbon::now()->subDays($days))
+            ->orderByDesc('updated_at')
             ->get();
     }
 
     private function getProductionsWithoutProducts(): Collection
     {
-        return Production::where('status', 'confirmed')
+        return Production::query()
+            ->where('status', 'confirmed')
             ->whereDoesntHave('products')
             ->get();
     }
 
     /*
     |--------------------------------------------------------------------------
-    | Métodos privados - Recomendaciones
+    | Recomendaciones
     |--------------------------------------------------------------------------
     */
 
     private function getOptimizationSuggestions(): array
     {
         $suggestions = [];
-        $productions = Production::where('status', 'confirmed')
+
+        $productions = Production::query()
+            ->where('status', 'confirmed')
             ->whereMonth('production_date', now()->month)
+            ->whereYear('production_date', now()->year)
             ->get();
 
         if ($productions->isEmpty()) {
-            $suggestions[] = [
-                'type' => 'no_data',
-                'message' => 'No hay producciones registradas este mes. Comienza a registrar tus producciones para obtener recomendaciones.',
-                'priority' => 'high',
-            ];
-            return $suggestions;
-        }
-
-        // Sugerencia 1: Costos elevados
-        $avgCost = $productions->avg('total_cost');
-        $highCostProductions = $productions->filter(function ($p) use ($avgCost) {
-            return $p->total_cost > $avgCost * 1.5;
-        });
-
-        if ($highCostProductions->count() > 0) {
-            $suggestions[] = [
-                'type' => 'high_cost',
-                'message' => "Hay {$highCostProductions->count()} producciones con costos superiores al promedio en un 50%. Revisa los insumos utilizados.",
-                'priority' => 'high',
-                'details' => $highCostProductions->map(function ($p) {
-                    return [
-                        'id' => $p->id,
-                        'code' => $p->code,
-                        'cost' => $p->total_cost,
-                    ];
-                })->toArray(),
+            return [
+                [
+                    'type' => 'no_data',
+                    'message' => 'No hay producciones confirmadas este mes para analizar.',
+                ],
             ];
         }
 
-        // Sugerencia 2: Producciones pendientes
-        $pending = $this->getProductionsPending();
-        if ($pending->count() > 0) {
-            $suggestions[] = [
-                'type' => 'pending_productions',
-                'message' => "Tienes {$pending->count()} producciones pendientes de confirmar. Revisa y confirma las que ya estén completas.",
-                'priority' => 'medium',
-                'details' => $pending->map(function ($p) {
-                    return [
-                        'id' => $p->id,
-                        'code' => $p->code,
-                        'date' => $p->production_date,
-                    ];
-                })->toArray(),
-            ];
-        }
+        $averageCost = (float) $productions->avg('total_cost');
 
-        // Sugerencia 3: Eficiencia
-        $efficiency = $this->getEfficiencyRatio();
-        if ($efficiency < 1) {
-            $suggestions[] = [
-                'type' => 'low_efficiency',
-                'message' => "La eficiencia de producción es baja ({$efficiency}). Se consume más insumo del que se produce. Revisa tus procesos.",
-                'priority' => 'high',
-            ];
+        if ($averageCost > 0) {
+            $highCostProductions = $productions->filter(function ($production) use ($averageCost) {
+                return $production->total_cost > ($averageCost * 1.5);
+            });
+
+            foreach ($highCostProductions as $production) {
+                $suggestions[] = [
+                    'type' => 'high_cost',
+                    'production_id' => $production->id,
+                    'code' => $production->code,
+                    'total_cost' => (float) $production->total_cost,
+                    'average_cost' => round($averageCost, 2),
+                    'message' => 'Esta producción tiene un costo significativamente superior al promedio mensual. Conviene revisar sus insumos y cantidades utilizadas.',
+                ];
+            }
         }
 
         return $suggestions;
@@ -419,128 +435,37 @@ class ProductionSuggestionService implements AnalysisServiceInterface
 
     private function getCostReductionOpportunities(): array
     {
+        $productions = $this->getHighCostProductions();
+
+        if ($productions->isEmpty()) {
+            return [];
+        }
+
         $opportunities = [];
 
-        // Encontrar producciones con alto costo por producto
-        $productions = Production::where('status', 'confirmed')
-            ->whereHas('products')
-            ->with('products')
-            ->whereMonth('production_date', now()->month)
-            ->get();
-
         foreach ($productions as $production) {
-            $totalProducts = $production->products->sum('quantity_produced');
-            if ($totalProducts > 0) {
-                $costPerUnit = $production->total_cost / $totalProducts;
-                
-                if ($costPerUnit > 100) { // Umbral de costo alto por unidad
-                    $opportunities[] = [
-                        'production_id' => $production->id,
-                        'code' => $production->code,
-                        'cost_per_unit' => round($costPerUnit, 2),
-                        'total_cost' => $production->total_cost,
-                        'suggestion' => 'Considera optimizar la receta o buscar insumos más económicos.',
+            $inputs = $production->inputs()
+                ->with('input')
+                ->get();
+
+            $opportunities[] = [
+                'production_id' => $production->id,
+                'code' => $production->code,
+                'total_cost' => (float) $production->total_cost,
+                'inputs' => $inputs->map(function ($item) {
+                    return [
+                        'input_id' => $item->inputs_id,
+                        'input_name' => $item->input->name ?? 'Desconocido',
+                        'quantity_used' => (float) $item->quantity_used,
+                        'unit' => $item->unit,
+                        'unit_cost' => (float) $item->cost_price,
+                        'subtotal' => (float) $item->subtotal,
                     ];
-                }
-            }
-        }
-
-        return array_slice($opportunities, 0, 5);
-    }
-
-    private function getProductsToIncrease(): array
-    {
-        // Productos con mayor demanda y menor producción
-        $products = ProductionProduct::query()
-            ->select(
-                'product_id',
-                DB::raw('SUM(quantity_produced) as total_produced'),
-                DB::raw('COUNT(DISTINCT production_id) as production_count')
-            )
-            ->with('product')
-            ->whereHas('production', function ($query) {
-                $query->where('status', 'confirmed')
-                    ->whereMonth('production_date', now()->month);
-            })
-            ->groupBy('product_id')
-            ->having('production_count', '<', 3) // Poco frecuente
-            ->orderBy('total_produced')
-            ->limit(3)
-            ->get();
-
-        return $products->map(function ($product) {
-            return [
-                'id' => $product->product_id,
-                'name' => $product->product->name ?? 'Desconocido',
-                'total_produced' => (int) $product->total_produced,
-                'production_count' => (int) $product->production_count,
-                'suggestion' => 'Considera aumentar la frecuencia de producción de este producto.',
-            ];
-        })->toArray();
-    }
-
-    private function getProductsToDecrease(): array
-    {
-        // Productos con alta producción pero baja rotación
-        $products = ProductionProduct::query()
-            ->select(
-                'product_id',
-                DB::raw('SUM(quantity_produced) as total_produced'),
-                DB::raw('COUNT(DISTINCT production_id) as production_count')
-            )
-            ->with('product')
-            ->whereHas('production', function ($query) {
-                $query->where('status', 'confirmed')
-                    ->whereMonth('production_date', now()->month);
-            })
-            ->groupBy('product_id')
-            ->having('production_count', '>', 5) // Muy frecuente
-            ->orderByDesc('total_produced')
-            ->limit(3)
-            ->get();
-
-        return $products->map(function ($product) {
-            return [
-                'id' => $product->product_id,
-                'name' => $product->product->name ?? 'Desconocido',
-                'total_produced' => (int) $product->total_produced,
-                'production_count' => (int) $product->production_count,
-                'suggestion' => 'Considera reducir la producción o ajustar la cantidad para evitar sobreproducción.',
-            ];
-        })->toArray();
-    }
-
-    private function getInputWasteAlerts(): array
-    {
-        // Identificar insumos que se usan en grandes cantidades sin proporción con los productos
-        $alerts = [];
-
-        $inputs = ProductionInput::query()
-            ->select(
-                'inputs_id',
-                DB::raw('SUM(quantity_used) as total_used')
-            )
-            ->with('input')
-            ->whereHas('production', function ($query) {
-                $query->where('status', 'confirmed')
-                    ->whereMonth('production_date', now()->month);
-            })
-            ->groupBy('inputs_id')
-            ->having('total_used', '>', 100) // Umbral de uso alto
-            ->orderByDesc('total_used')
-            ->limit(5)
-            ->get();
-
-        foreach ($inputs as $input) {
-            $alerts[] = [
-                'input_id' => $input->inputs_id,
-                'name' => $input->input->name ?? 'Desconocido',
-                'total_used' => (float) $input->total_used,
-                'unit' => $input->input->unit ?? 'unidad',
-                'suggestion' => 'Este insumo se está utilizando en grandes cantidades. Revisa si hay desperdicio o considera buscar alternativas.',
+                })->values()->all(),
+                'message' => 'Revisar los costos y cantidades de los insumos utilizados para identificar posibles oportunidades de reducción.',
             ];
         }
 
-        return $alerts;
+        return $opportunities;
     }
 }

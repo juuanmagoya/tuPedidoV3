@@ -9,32 +9,59 @@ use App\Models\Category;
 class LandingController extends Controller
 {
     public function index(Request $request)
-{
-    $search = $request->get('search');
-    $category = $request->get('category');
+    {
+        $search = trim($request->get('search', ''));
+        $category = $request->get('category');
 
-    $products = Product::query()
-        ->where('status', Product::STATUS_ACTIVE)
-        ->when($search, fn ($q) =>
-            $q->where('name', 'like', "%{$search}%")
-        )
-        ->when($category, fn ($q) =>
-            $q->where('category_id', $category)
-        )
-        ->with('category')
-        ->get();
+        $publicStatuses = [
+            Product::STATUS_ACTIVE,
+            Product::STATUS_PROMOTION,
+            Product::STATUS_FEATURED,
+            Product::STATUS_OUT_OF_STOCK,
+        ];
 
-    $featured = Product::where('status', Product::STATUS_FEATURED)->take(4)->get();
-    $promotions = Product::where('status', Product::STATUS_PROMOTION)->take(4)->get();
+        $products = Product::query()
+            ->whereIn('status', $publicStatuses)
+            ->when($search, function ($query) use ($search) {
+                $query->where(function ($q) use ($search) {
+                    $q->where('name', 'like', "%{$search}%")
+                        ->orWhere('description', 'like', "%{$search}%");
+                });
+            })
+            ->when($category, function ($query) use ($category) {
+                $query->where('category_id', $category);
+            })
+            ->with('category')
+            ->orderBy('name')
+            ->paginate(12)
+            ->withQueryString();
 
-    $categories = Category::all();
+        $featured = Product::query()
+            ->where('status', Product::STATUS_FEATURED)
+            ->with('category')
+            ->orderBy('name')
+            ->take(4)
+            ->get();
 
-    return view('welcome', compact(
-        'products',
-        'featured',
-        'promotions',
-        'categories'
-    ));
-}
+        $promotions = Product::query()
+            ->where('status', Product::STATUS_PROMOTION)
+            ->with('category')
+            ->orderBy('name')
+            ->take(4)
+            ->get();
 
+        $categories = Category::query()
+            ->whereHas('products', function ($query) use ($publicStatuses) {
+                $query->whereIn('status', $publicStatuses);
+            })
+            ->orderBy('name')
+            ->get();
+
+        return view('welcome', compact(
+            'products',
+            'featured',
+            'promotions',
+            'categories'
+        ));
+    }
 }

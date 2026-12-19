@@ -5,98 +5,96 @@ namespace App\Services\AiAssistant;
 class ResponseFormatterService
 {
     /**
-     * Formatea la respuesta para diferentes salidas.
+     * Formatea la respuesta según el formato solicitado.
+     *
+     * Para el chatbot, el frontend se encarga de renderizar Markdown.
+     * Por eso no debemos transformar ni envolver el contenido.
      */
-    public function format(array $response, string $format = 'html'): string
+    public function format(array $response, string $format = 'markdown'): string
     {
         return match ($format) {
             'html' => $this->formatForHtml($response),
             'markdown' => $this->formatForMarkdown($response),
             'json' => $this->formatForJson($response),
             'cli' => $this->formatForCli($response),
-            default => $this->formatForHtml($response),
+            default => $this->formatForMarkdown($response),
         };
     }
 
     /**
-     * Formatea para HTML (vistas) - SOLO LA RESPUESTA DE LA IA
+     * Obtiene el contenido de la respuesta.
      */
-    private function formatForHtml(array $response): string
+    private function getResponseContent(array $response): ?string
     {
-        // Si hay error, mostrarlo
         if (isset($response['error'])) {
-            return $this->wrapInHtml($response['error'], 'error');
+            return null;
         }
 
-        // Solo mostrar la respuesta de la IA
-        if (isset($response['response'])) {
-            // Convertir saltos de línea a <br>
-            $content = nl2br($response['response']);
-            return $this->wrapInHtml($content, 'response');
+        if (!isset($response['response'])) {
+            return null;
         }
 
-        return 'No se recibió respuesta.';
+        $content = trim((string) $response['response']);
+
+        return $content !== '' ? $content : null;
     }
 
     /**
-     * Formatea para Markdown - SOLO LA RESPUESTA DE LA IA
+     * Devuelve el contenido original para el renderizador del frontend.
+     *
+     * No escapamos HTML, no usamos nl2br y no agregamos contenedores.
+     */
+    private function formatForHtml(array $response): string
+    {
+        return $this->formatForMarkdown($response);
+    }
+
+    /**
+     * Devuelve Markdown limpio.
      */
     private function formatForMarkdown(array $response): string
     {
         if (isset($response['error'])) {
-            return "❌ **Error:** {$response['error']}";
+            return "❌ **Error:** " . $response['error'];
         }
-        
-        if (isset($response['response'])) {
-            return "## 🤖 Respuesta del Asistente\n\n" . $response['response'] . "\n\n";
+
+        $content = $this->getResponseContent($response);
+
+        if ($content === null) {
+            return 'No se recibió una respuesta válida del asistente.';
         }
-        
-        return "No se recibió respuesta.";
+
+        return $content;
     }
 
     /**
-     * Formatea para JSON - INCLUYE TODO (para depuración)
+     * Formatea para JSON.
      */
     private function formatForJson(array $response): string
     {
-        return json_encode($response, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        return json_encode(
+            $response,
+            JSON_PRETTY_PRINT
+                | JSON_UNESCAPED_UNICODE
+                | JSON_UNESCAPED_SLASHES
+        ) ?: '{}';
     }
 
     /**
-     * Formatea para CLI/consola - SOLO LA RESPUESTA DE LA IA
+     * Formatea para CLI.
      */
     private function formatForCli(array $response): string
     {
         if (isset($response['error'])) {
-            return "❌ ERROR: " . $response['error'];
+            return "ERROR: " . $response['error'];
         }
-        
-        if (isset($response['response'])) {
-            return "🤖 Asistente:\n" . $response['response'] . "\n\n";
-        }
-        
-        return "No se recibió respuesta.";
-    }
 
-    private function wrapInHtml(string $content, string $type): string
-    {
-        $class = match($type) {
-            'error' => 'text-red-400',
-            'response' => 'text-gray-300',
-            default => '',
-        };
-        
-        return "<div class='{$class}'>{$content}</div>";
-    }
+        $content = $this->getResponseContent($response);
 
-    private function formatValueForHtml($value): string
-    {
-        if (is_numeric($value) && is_float($value)) {
-            return '$' . number_format($value, 2);
+        if ($content === null) {
+            return 'No se recibió una respuesta válida del asistente.';
         }
-        if (is_bool($value)) {
-            return $value ? '✅ Sí' : '❌ No';
-        }
-        return (string) $value;
+
+        return "Asistente:\n" . $content;
     }
 }

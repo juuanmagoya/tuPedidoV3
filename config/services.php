@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    'groq' => [
+        'api_key' => env('GROQ_API_KEY'),
+        'verify_ssl' => env('GROQ_VERIFY_SSL', true),
+    ],
+    
 ];

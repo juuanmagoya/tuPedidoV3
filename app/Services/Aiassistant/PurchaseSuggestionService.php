@@ -2,15 +2,30 @@
 
 namespace App\Services\AiAssistant;
 
-
 use App\Models\Purchase;
 use App\Models\PurchaseItem;
 use App\Services\AiAssistant\Contracts\AnalysisServiceInterface;
-use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
 class PurchaseSuggestionService implements AnalysisServiceInterface
 {
+    /**
+     * Estados que representan compras abiertas.
+     */
+    private const OPEN_PURCHASE_STATUSES = [
+        'pending',
+        'approved',
+        'in_transit',
+    ];
+
+    /**
+     * Estado de una compra cancelada.
+     */
+    private const CANCELLED_STATUS = 'cancelled';
+
+    /**
+     * Servicio de análisis de inventario.
+     */
     public function __construct(
         private StockAnalysisService $stockAnalysisService
     ) {
@@ -25,62 +40,80 @@ class PurchaseSuggestionService implements AnalysisServiceInterface
     }
 
     /**
-     * Análisis completo.
+     * Análisis completo del módulo.
      */
     public function analyze(): array
     {
         return [
             'module' => $this->getModuleName(),
-
             'summary' => $this->getSummary(),
-
             'statistics' => $this->getStatistics(),
-
             'alerts' => $this->getAlerts(),
-
             'recommendations' => $this->getRecommendations(),
         ];
     }
 
     /**
-     * Resumen.
+     * Resumen general de compras.
      */
     public function getSummary(): array
     {
         return [
+            'pending_purchases' => Purchase::query()
+                ->where('status', 'pending')
+                ->count(),
 
-            'pending_purchases' => Purchase::pending()->count(),
+            'approved_purchases' => Purchase::query()
+                ->where('status', 'approved')
+                ->count(),
 
-            'approved_purchases' => Purchase::approved()->count(),
+            'in_transit_purchases' => Purchase::query()
+                ->where('status', 'in_transit')
+                ->count(),
+
+            'open_purchases' => Purchase::query()
+                ->whereIn('status', self::OPEN_PURCHASE_STATUSES)
+                ->count(),
 
             'monthly_purchase_cost' => $this->getMonthlyPurchaseCost(),
         ];
     }
 
     /**
-     * Estadísticas.
+     * Estadísticas económicas de las compras.
+     *
+     * Excluye las compras canceladas.
      */
     public function getStatistics(): array
     {
+        $query = $this->getValidPurchasesQuery();
+
         return [
+            'average_purchase' => round(
+                (float) (clone $query)->avg('total'),
+                2
+            ),
 
-            'average_purchase' => $this->getAveragePurchase(),
+            'largest_purchase' => (float) (
+                (clone $query)->max('total') ?? 0
+            ),
 
-            'largest_purchase' => $this->getLargestPurchase(),
-
-            'smallest_purchase' => $this->getSmallestPurchase(),
+            'smallest_purchase' => (float) (
+                (clone $query)->min('total') ?? 0
+            ),
 
             'monthly_total' => $this->getMonthlyPurchaseCost(),
+
+            'total_purchases' => (clone $query)->count(),
         ];
     }
 
     /**
-     * Alertas.
+     * Alertas relacionadas con compras.
      */
     public function getAlerts(): array
     {
         return [
-
             'pending_purchases' => $this->getPendingPurchases(),
 
             'critical_inputs_without_purchase' => $this->getInputsWithoutPendingPurchase(),
@@ -88,122 +121,187 @@ class PurchaseSuggestionService implements AnalysisServiceInterface
     }
 
     /**
-     * Recomendaciones.
+     * Recomendaciones de compras.
      */
     public function getRecommendations(): array
     {
+        $draft = $this->generatePurchaseDraft();
+
         return [
+            'purchase_draft' => $draft,
 
-            'purchase_draft' => $this->generatePurchaseDraft(),
+            'estimated_purchase_cost' => $this->calculateEstimatedPurchaseCost($draft),
 
-            'estimated_purchase_cost' => $this->calculateEstimatedPurchaseCost(),
+            'items_without_cost' => $draft
+                ->filter(fn ($item) => $item['estimated_cost'] === null)
+                ->count(),
+
+            'items_requiring_purchase' => $draft->count(),
         ];
     }
 
     /*
     |--------------------------------------------------------------------------
-    | Motor del servicio
+    | Consultas y estadísticas
     |--------------------------------------------------------------------------
     */
 
+    /**
+     * Consulta base para compras no canceladas.
+     */
+    private function getValidPurchasesQuery()
+    {
+        return Purchase::query()
+            ->where('status', '!=', self::CANCELLED_STATUS);
+    }
+
+    /**
+     * Obtiene las compras que todavía están abiertas.
+     */
     private function getPendingPurchases(): Collection
     {
         return Purchase::query()
             ->with('supplier')
-            ->pending()
+            ->whereIn('status', self::OPEN_PURCHASE_STATUSES)
             ->latest()
             ->get();
     }
 
+    /**
+     * Calcula el importe de compras del mes actual.
+     *
+     * Excluye compras canceladas.
+     */
     private function getMonthlyPurchaseCost(): float
     {
-        return (float) Purchase::query()
-            ->whereMonth('purchase_date', now()->month)
-            ->whereYear('purchase_date', now()->year)
+        $startOfMonth = now()->startOfMonth()->toDateString();
+
+        $endOfMonth = now()->endOfMonth()->toDateString();
+
+        return (float) $this->getValidPurchasesQuery()
+            ->whereBetween('purchase_date', [
+                $startOfMonth,
+                $endOfMonth,
+            ])
             ->sum('total');
     }
 
-    private function getAveragePurchase(): float
-    {
-        return round(
-            (float) Purchase::avg('total'),
-            2
-        );
-    }
-
-    private function getLargestPurchase(): float
-    {
-        return (float) Purchase::max('total');
-    }
-
-    private function getSmallestPurchase(): float
-    {
-        return (float) Purchase::min('total');
-    }
+    /*
+    |--------------------------------------------------------------------------
+    | Insumos críticos y compras pendientes
+    |--------------------------------------------------------------------------
+    */
 
     /**
-     * Insumos críticos que todavía NO tienen una compra pendiente.
+     * Obtiene los insumos activos que están críticos
+     * y todavía no tienen una compra abierta.
      */
     private function getInputsWithoutPendingPurchase(): Collection
     {
-        $criticalInputs = collect(
-            $this->stockAnalysisService
-                ->getAlerts()['critical_inputs']
-        );
+        $criticalInputs = $this->stockAnalysisService
+            ->getAlerts()['critical_inputs'];
 
         $pendingInputIds = PurchaseItem::query()
             ->whereHas('purchase', function ($query) {
-
-                $query->whereIn('status', [
-                    'pending',
-                    'approved',
-                    'in_transit',
-                ]);
-
+                $query->whereIn(
+                    'status',
+                    self::OPEN_PURCHASE_STATUSES
+                );
             })
-            ->pluck('input_id');
+            ->pluck('input_id')
+            ->unique();
 
-        return $criticalInputs
+        return collect($criticalInputs)
+            ->filter(function ($input) {
+
+                return (bool) $input->is_active
+                    && $input->min_stock !== null;
+            })
             ->whereNotIn('id', $pendingInputIds)
             ->values();
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | Generación del borrador
+    |--------------------------------------------------------------------------
+    */
+
     /**
-     * Genera un borrador de compra.
+     * Genera sugerencias de compra para insumos críticos.
+     *
+     * Solamente considera insumos activos y sin compras abiertas.
      */
     private function generatePurchaseDraft(): Collection
     {
         return $this->getInputsWithoutPendingPurchase()
             ->map(function ($input) {
 
-                $quantity = ($input->min_stock * 2) - $input->stock;
+                $currentStock = (float) $input->stock;
+
+                $minimumStock = (float) $input->min_stock;
+
+                $targetStock = $minimumStock * 2;
+
+                $quantity = max(
+                    0,
+                    $targetStock - $currentStock
+                );
+
+                $unitCost = $input->cost_price !== null
+                    ? (float) $input->cost_price
+                    : null;
 
                 return [
-
                     'input_id' => $input->id,
 
                     'input_name' => $input->name,
 
-                    'current_stock' => $input->stock,
+                    'unit' => $input->unit,
 
-                    'minimum_stock' => $input->min_stock,
+                    'supplier_id' => $input->supplier_id,
 
-                    'suggested_quantity' => max(0, $quantity),
+                    'current_stock' => $currentStock,
 
-                    'estimated_cost' => round(
-                        max(0, $quantity) * ($input->cost_price ?? 0),
-                        2
+                    'minimum_stock' => $minimumStock,
+
+                    'target_stock' => $targetStock,
+
+                    'missing_quantity' => max(
+                        0,
+                        $minimumStock - $currentStock
                     ),
+
+                    'suggested_quantity' => $quantity,
+
+                    'unit_cost' => $unitCost,
+
+                    'estimated_cost' => $unitCost !== null
+                        ? round($quantity * $unitCost, 2)
+                        : null,
+
+                    'cost_available' => $unitCost !== null,
                 ];
-            });
+            })
+            ->values();
     }
 
     /**
-     * Costo estimado del borrador.
+     * Calcula el costo estimado del borrador.
+     *
+     * Los insumos sin costo registrado no se consideran
+     * como si su costo fuera cero.
      */
-    private function calculateEstimatedPurchaseCost(): float
-    {
-        return (float) $this->generatePurchaseDraft()
-            ->sum('estimated_cost');
+    private function calculateEstimatedPurchaseCost(
+        ?Collection $draft = null
+    ): float {
+        $draft = $draft ?? $this->generatePurchaseDraft();
+
+        return round(
+            (float) $draft
+                ->whereNotNull('estimated_cost')
+                ->sum('estimated_cost'),
+            2
+        );
     }
 }
