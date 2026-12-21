@@ -1,4 +1,5 @@
 <?php
+
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreProductRequest;
@@ -6,13 +7,11 @@ use App\Http\Requests\UpdateProductRequest;
 use App\DTOs\ProductDTO;
 use App\Models\Product;
 use App\Services\ProductService;
-use App\Http\Controllers\Controller;
 use App\Models\Category;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
-use domainException;
-
-//Las Validaciones las hacemos en el Request
+use DomainException;
+use Illuminate\Database\QueryException;
 
 class ProductController extends Controller
 {
@@ -28,39 +27,45 @@ class ProductController extends Controller
         $categories = Category::all();
         $lowStockProducts = Product::whereColumn('stock', '<=', 'min_stock')->get();
 
-        return view('products.index', compact('products', 'categories', 'lowStockProducts'));
+        return view('products.index', compact(
+            'products',
+            'categories',
+            'lowStockProducts'
+        ));
     }
 
     public function create()
     {
         return view('products.create', [
-        'categories' => Category::all() // <--- esto es clave
+            'categories' => Category::all()
         ]);
     }
 
     public function store(StoreProductRequest $request)
     {
         $dto = ProductDTO::fromRequest($request->validated());
+
         $this->productService->store($dto);
 
         return redirect()
-        ->route('products.index')
-        ->with('success', 'Producto creado correctamente');
+            ->route('products.index')
+            ->with('success', 'Producto creado correctamente');
     }
+
     public function edit(Product $product)
     {
         return view('products.edit', [
-        'product' => $product,
-        'categories' => Category::all()
-    ]);
+            'product' => $product,
+            'categories' => Category::all()
+        ]);
     }
 
     public function update(UpdateProductRequest $request, Product $product)
     {
         $dto = ProductDTO::fromRequest(
-            $request->validated(), 
+            $request->validated(),
             $product->image,
-            $product->status    
+            $product->status
         );
 
         $this->productService->update($product, $dto);
@@ -70,14 +75,40 @@ class ProductController extends Controller
             ->with('success', 'Producto actualizado correctamente');
     }
 
-
+    /**
+     * Eliminar producto
+     */
     public function destroy(Product $product)
     {
-        $this->productService->delete($product);
+        try {
+            $this->productService->delete($product);
 
-        Cache::forget('products.index');
+            Cache::forget('products.index');
 
-        return redirect()->back()->with('success', 'Producto eliminado correctamente');
+            return redirect()
+                ->back()
+                ->with('success', 'Producto eliminado correctamente');
+
+        } catch (DomainException $e) {
+
+            return redirect()
+                ->back()
+                ->with('error', $e->getMessage());
+
+        } catch (QueryException $e) {
+
+            // Restricción de clave foránea (MySQL 1451).
+            if ($e->errorInfo[1] === 1451) {
+                return redirect()
+                    ->back()
+                    ->with(
+                        'error',
+                        'No se puede eliminar este producto porque está asociado a pedidos, ventas o producciones. Para conservar el historial del sistema, no es posible eliminarlo.'
+                    );
+            }
+
+            throw $e;
+        }
     }
 
     public function changeStatus(Request $request, Product $product)
@@ -101,4 +132,3 @@ class ProductController extends Controller
         }
     }
 }
-

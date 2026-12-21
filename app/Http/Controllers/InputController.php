@@ -8,6 +8,7 @@ use App\DTOs\Input\InputDTO;
 use App\Http\Requests\Input\StoreInputRequest;
 use App\Http\Requests\Input\UpdateInputRequest;
 use App\Models\Input;
+use Illuminate\Support\Facades\DB;
 
 class InputController extends Controller
 {
@@ -23,6 +24,7 @@ class InputController extends Controller
         $inputs = $this->inputService->getAll();
 
         $lowStockInputs = Input::whereColumn('stock', '<=', 'min_stock')->get();
+
         return view('inputs.index', compact('inputs', 'lowStockInputs'));
     }
 
@@ -71,10 +73,25 @@ class InputController extends Controller
     }
 
     /**
-     * Eliminar insumo (borrado físico)
+     * Eliminar insumo
      */
     public function destroy(Input $input)
     {
+        // Comprobar si el insumo está asociado a alguna producción.
+        $hasProductions = DB::table('production_inputs')
+            ->where('inputs_id', $input->id)
+            ->exists();
+
+        if ($hasProductions) {
+            return redirect()
+                ->route('inputs.index')
+                ->with(
+                    'error',
+                    'No se puede eliminar este insumo porque está asociado a una o más producciones. Se debe conservar su registro para mantener la trazabilidad de las producciones.'
+                );
+        }
+
+        // Si no tiene producciones asociadas, permitir su eliminación.
         $this->inputService->delete($input);
 
         return redirect()

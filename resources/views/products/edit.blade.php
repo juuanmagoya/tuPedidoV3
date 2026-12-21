@@ -4,9 +4,8 @@
 
 @section('content')
 
-\<div class="max-w-4xl mx-auto px-4 space-y-6 mt-6">
+<div class="max-w-4xl mx-auto px-4 space-y-6 mt-6">
 
-```
 {{-- HEADER --}}
 <div>
     <p class="text-sm text-[#D99A55] font-medium mb-1">Inventario</p>
@@ -29,6 +28,6 @@
 
     @include('products._form')
 </form>
-```
 
-\</div> @endsection
+
+</div> @endsection

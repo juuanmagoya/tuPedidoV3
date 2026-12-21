@@ -131,34 +131,50 @@ public function update(Order $order, OrderDTO $dto): Order
 
 
 
-        /**
-         * Cancelar pedido
-         */
-        public function cancel(Order $order): Order
-        {
-            if ($order->status === 'delivered') {
-                throw new DomainException(
-                    'No se puede cancelar un pedido entregado.'
-                );
-            }
 
-            return DB::transaction(function () use ($order) {
+/**
+ * Cancelar pedido
+ */
+public function cancel(Order $order): Order
+{
+    return DB::transaction(function () use ($order) {
 
-                foreach ($order->products as $item) {
-                    $product = Product::findOrFail($item->product_id);
+        // Bloquear el pedido para evitar cancelaciones simultáneas.
+        $order = Order::lockForUpdate()->findOrFail($order->id);
 
-                    $this->productService->increaseStock(
-                        $product,
-                        $item->quantity
-                    );
-                }
-
-                return $this->orderRepository->updateStatus(
-                    $order,
-                    'canceled'
-                );
-            });
+        // No permitir cancelar un pedido ya cancelado.
+        if ($order->status === 'canceled') {
+            throw new DomainException(
+                'Este pedido ya se encuentra cancelado y no puede volver a cancelarse.'
+            );
         }
+
+        // No permitir cancelar pedidos entregados.
+        if ($order->status === 'delivered') {
+            throw new DomainException(
+                'No se puede cancelar un pedido entregado.'
+            );
+        }
+
+        // Restaurar el stock una sola vez.
+        foreach ($order->products as $item) {
+            $product = Product::lockForUpdate()
+                ->findOrFail($item->product_id);
+
+            $this->productService->increaseStock(
+                $product,
+                $item->quantity
+            );
+        }
+
+        // Actualizar el estado del pedido.
+        return $this->orderRepository->updateStatus(
+            $order,
+            'canceled'
+        );
+    });
+}
+
 
         /**
          * Cambiar estado
